@@ -34,10 +34,13 @@ describe("agent front door", () => {
     }
   });
 
-  test("pinned install matches package.json", () => {
-    const version = JSON.parse(read("package.json")).version as string;
+  test("install command is version-free and never pins a version", () => {
+    // The install block is intentionally unpinned: the checkout can be ahead of
+    // the npm registry, so a pinned version would point at an unpublished build.
     for (const path of ["README.md", "FAQ.md"]) {
-      expect(read(path)).toContain(`npm install -g ashlr-plugin@${version}`);
+      const text = read(path);
+      expect(text).toContain("npm install -g ashlr-plugin\n");
+      expect(text).not.toMatch(/npm install -g ashlr-plugin@/);
     }
   });
 });
