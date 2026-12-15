@@ -46,6 +46,14 @@ describe("PROMPTS.read — load-bearing marker contract", () => {
     expect(prompt.toLowerCase()).toMatch(/decorator|annotation/);
   });
 
+  test("explicitly requests every THREAD-UNSAFE marker in the read prompt", () => {
+    const markerClause = prompt.split("; ").find((clause) => clause.endsWith(" marker"));
+
+    expect(markerClause).toStartWith("every ");
+    const requestedMarkers = markerClause?.slice("every ".length, -" marker".length).split("|");
+    expect(requestedMarkers).toContain("THREAD-UNSAFE");
+  });
+
   test("requests verbatim THREAD-UNSAFE markers with line numbers", () => {
     expect(prompt).toContain("THREAD-UNSAFE");
     expect(prompt).toMatch(threadUnsafeContract);
