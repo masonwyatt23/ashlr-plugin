@@ -362,6 +362,69 @@ describe("PROMPTS.read — load-bearing marker contract", () => {
     expect(prompt.replace("Do not invent markers that are absent from the source. ", "")).not.toBe(prompt);
   });
 
+  test("keeps a fixture's XXX marker line, with its line number, only when the prompt requests it", async () => {
+    const originalHome = process.env.HOME;
+    const testHome = mkdtempSync(join(tmpdir(), "read-fidelity-"));
+    process.env.HOME = testHome;
+    const source = [
+      "export function retry(fn: () => Promise<void>) {",
+      "// XXX: recursion depth is unbounded on malformed input.",
+      "// XXX-CHECK is a lookalike and must not be treated as a marker.",
+      "  return fn();",
+      "}",
+    ].join("\n");
+    let messages: Array<{ role: string; content: string }> | undefined;
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const body = await request.json() as { messages: Array<{ role: string; content: string }> };
+        messages = body.messages;
+        const honours = xxxContract.test(body.messages[0].content);
+        const kept = body.messages[1].content.split("\n").flatMap((line, index) =>
+          honours && /\bXXX:/.test(line) ? [`${index + 1}: ${line}`] : []);
+        return Response.json({ choices: [{ message: { content: ["Retries a call.", ...kept].join("\n") } }] });
+      },
+    });
+    const run = (systemPrompt: string, input = source) => summarizeIfLarge(input, {
+      toolName: "ashlr__read",
+      systemPrompt,
+      thresholdBytes: 1,
+      endpointOverride: `http://127.0.0.1:${server.port}/v1`,
+    });
+
+    try {
+      const withContract = await run(prompt);
+      // The assertion reads the prompt off the wire, not the summary cache:
+      // a fresh HOME plus a never-before-seen input guarantees a real call.
+      expect(messages).toEqual([
+        { role: "system", content: prompt },
+        { role: "user", content: source },
+      ]);
+      expect(messages![0].content).toMatch(xxxContract);
+      expect(withContract.summarized).toBe(true);
+      expect(withContract.wasCached).toBe(false);
+      expect(withContract.fellBack).toBe(false);
+      expect(withContract.text).toContain("2: // XXX: recursion depth is unbounded on malformed input.");
+      expect(withContract.text).not.toContain("XXX-CHECK");
+
+      // Negative control: without the XXX clause the marker is not preserved.
+      // The input differs so the summary cache cannot replay the first result.
+      const weakenedPrompt = prompt.replace("|XXX|", "|");
+      expect(weakenedPrompt).not.toBe(prompt);
+      expect(weakenedPrompt).not.toMatch(xxxContract);
+      const withoutContract = await run(weakenedPrompt, `${source}\n// end`);
+      expect(withoutContract.summarized).toBe(true);
+      expect(withoutContract.wasCached).toBe(false);
+      expect(withoutContract.fellBack).toBe(false);
+      expect(withoutContract.text).not.toContain("XXX: recursion depth");
+    } finally {
+      server.stop();
+      if (originalHome === undefined) delete process.env.HOME;
+      else process.env.HOME = originalHome;
+      rmSync(testHome, { recursive: true, force: true });
+    }
+  });
+
   test("asks for HACK marker verbatim", () => {
     expect(prompt).toContain("HACK");
   });
