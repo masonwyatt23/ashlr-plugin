@@ -528,6 +528,17 @@ describe("summarizeIfLarge", () => {
     expect(typeof PROMPTS.sql).toBe("string");
   });
 
+  test("read summary prompt requests the DEPRECATED marker (offline prompt contract)", () => {
+    // Focused, static assertion on the exported prompt: no summarizeIfLarge
+    // call, no provider, no summary cache — so it runs fully offline and a
+    // change in cached summaries can never mask a weakened prompt.
+    const clause = PROMPTS.read.match(
+      /Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)*every ([A-Z-]+(?:\|[A-Z-]+)*) marker;/,
+    );
+    const markers = clause?.[1].split("|") ?? [];
+    expect(markers).toEqual(expect.arrayContaining(["DEPRECATED"]));
+  });
+
   test("pro-token routing: ASHLR_PRO_TOKEN without ASHLR_LLM_URL routes to hosted summarizer", async () => {
     // Arrange: set pro token, clear any manual LLM URL override
     const savedProToken = process.env.ASHLR_PRO_TOKEN;
