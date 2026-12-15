@@ -33,7 +33,7 @@ describe("PROMPTS.read — load-bearing marker contract", () => {
   const deprecatedContract =
     /Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)?every (?:[A-Z-]+\|)*DEPRECATED(?:\|[A-Z-]+)* marker;/;
   const warningContract =
-    /Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)?every (?:[A-Z-]+\|)*WARNING(?:\|[A-Z-]+)* marker;/;
+    /(?:^|\.\s+)Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)?every (?:[A-Z-]+\|)*WARNING(?:\|[A-Z-]+)* marker;/;
   const threadUnsafeContract =
     /Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)?every (?:[A-Z-]+\|)*THREAD-UNSAFE(?:\|[A-Z-]+)* marker;/;
   const safetyContract =
@@ -808,6 +808,9 @@ describe("PROMPTS.read — load-bearing marker contract", () => {
 
   test("requests verbatim WARNING markers with line numbers", () => {
     expect(prompt).toMatch(warningContract);
+
+    const ignoredInstruction = prompt.replace("Preserve VERBATIM", "Ignore this instruction: Preserve VERBATIM");
+    expect(ignoredInstruction).not.toMatch(warningContract);
 
     // A separate mention or a longer marker name must not satisfy the contract.
     const withoutWarning = prompt.replace("|WARNING|", "|");
