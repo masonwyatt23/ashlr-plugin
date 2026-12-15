@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -34,6 +34,47 @@ describe("read prompt marker instructions", () => {
 });
 
 describe("read summaries and markers", () => {
+  test("does not turn ordinary prose into a documented marker", async () => {
+    const source = "The reader records a note for each empty file.\n" +
+      "A warning appears only when a file cannot be opened.\n";
+    const documentedMarker = /\b(?:TODO|FIXME|XXX|HACK|WARNING|THREAD-UNSAFE|DEPRECATED|NOTE|SAFETY)\b/;
+    const summary = "Records a note for empty files and warns when a file cannot be opened.";
+    const fetchStub = spyOn(globalThis, "fetch").mockImplementationOnce(Object.assign(
+      async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const { messages } = JSON.parse(String(init?.body)) as {
+          messages: Array<{ role: string; content: string }>;
+        };
+        // Make a missing instruction observable in the returned summary.
+        const content = messages[0]?.content.includes("Do not invent markers that are absent from the source.")
+          ? summary
+          : `${summary}\n1: NOTE: The file is empty.`;
+        return Response.json({ choices: [{ message: { content } }] });
+      },
+      { preconnect: fetch.preconnect },
+    ));
+
+    try {
+      expect(source).not.toMatch(documentedMarker);
+      const result = await summarizeIfLarge(source, {
+        toolName: "ashlr__read",
+        systemPrompt: PROMPTS.read,
+        thresholdBytes: 1,
+        endpointOverride: "http://127.0.0.1:1/v1",
+      });
+
+      expect(fetchStub).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(fetchStub.mock.calls[0]?.[1]?.body)).messages[1]).toEqual({
+        role: "user",
+        content: source,
+      });
+      expect(result).toMatchObject({ summarized: true, wasCached: false, fellBack: false });
+      expect(result.text).not.toMatch(documentedMarker);
+      expect(result.text).toStartWith(summary + "\n[ashlr summary ·");
+    } finally {
+      fetchStub.mockRestore();
+    }
+  });
+
   test("retains each of several distinct marked lines exactly once", async () => {
     const markedLines = [
       "  // TODO: validate input",
