@@ -344,6 +344,49 @@ describe("summarizeIfLarge", () => {
     }
   });
 
+  test("read summary preserves separate WARNING and FIXME comments verbatim", async () => {
+    const source = [
+      "export function saveSnapshot() {",
+      "  /* WARNING: Replaces the previous snapshot. */",
+      "  const snapshot = capture();",
+      "  // FIXME: Retry if the write is interrupted.",
+      "  return store(snapshot);",
+      "}",
+    ].join("\n");
+    const fetchStub = spyOn(globalThis, "fetch").mockImplementationOnce((async (_input, init) => {
+      const { messages: [system, user] } = JSON.parse(String(init?.body)) as {
+        messages: [{ content: string }, { content: string }];
+      };
+      const markers = system.content.match(
+        /Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)?every ([A-Z-]+(?:\|[A-Z-]+)*) marker;/,
+      )?.[1].split("|");
+      const retained = user.content.split("\n").flatMap((line, index) => {
+        const marker = line.match(/^\s*(?:\/\/|\/\*)\s+(WARNING|FIXME):/)?.[1];
+        return marker && markers?.includes(marker) ? [`${index + 1}: ${line}`] : [];
+      });
+      const summary = ["Stores a snapshot.", ...retained].join("\n");
+      return Response.json({ choices: [{ message: { content: summary } }] });
+    }) as typeof fetch);
+
+    try {
+      const result = await summarizeIfLarge(source, {
+        toolName: "ashlr__read",
+        systemPrompt: PROMPTS.read,
+        thresholdBytes: 1,
+        endpointOverride: "http://127.0.0.1:1/v1",
+      });
+
+      expect(fetchStub).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ summarized: true, fellBack: false, wasCached: false });
+      expect(result.text.split("\n").filter((line) => /^\d+:/.test(line))).toEqual([
+        "2:   /* WARNING: Replaces the previous snapshot. */",
+        "4:   // FIXME: Retry if the write is interrupted.",
+      ]);
+    } finally {
+      fetchStub.mockRestore();
+    }
+  });
+
   test("read summary retains a DEPRECATED annotation at end of file", async () => {
     const annotation = "  // DEPRECATED: Use parseV2 instead.";
     const source = `export function parse() {}\n\n${annotation}`;
