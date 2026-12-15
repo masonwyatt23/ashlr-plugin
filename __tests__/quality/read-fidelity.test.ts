@@ -362,8 +362,12 @@ describe("PROMPTS.read — load-bearing marker contract", () => {
     expect(prompt.replace("Do not invent markers that are absent from the source. ", "")).not.toBe(prompt);
   });
 
-  test("asks for HACK marker verbatim", () => {
-    expect(prompt).toContain("HACK");
+  test("explicitly lists HACK among the requested markers", () => {
+    const markerList = prompt.match(
+      /Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)?every ([A-Z-]+(?:\|[A-Z-]+)*) marker;/,
+    );
+
+    expect(markerList?.[1].split("|")).toContain("HACK");
   });
 
   test("requests verbatim HACK markers with line numbers", () => {
