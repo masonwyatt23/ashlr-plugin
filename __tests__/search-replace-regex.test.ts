@@ -8477,6 +8477,23 @@ describe("literal replacement in an empty file", () => {
 });
 
 describe("replacement across matching lines", () => {
+  test("writes a literal dollar before each captured amount only on matching lines", async () => {
+    const file = join(tmpProj, "price-lines.txt");
+    const original = "Prices\r\nprice=5\nkeep price=9 and $7\r\nprice=125\nprice=pending";
+    const expected = "Prices\r\n$5\nkeep price=9 and $7\r\n$125\nprice=pending";
+    await writeFile(file, original);
+
+    const result = await ashlrSearchReplaceRegex({
+      pattern: "^price=(?<amount>[0-9]+)$",
+      flags: "m",
+      replacement: "$$$<amount>",
+      roots: [file],
+    });
+
+    expect(result.text).toContain("1 file, 2 replacements");
+    expect(await readFile(file)).toEqual(Buffer.from(expected));
+  });
+
   test("writes a Unicode replacement only on matching lines", async () => {
     const file = join(tmpProj, "unicode-lines.txt");
     const untouchedFile = join(tmpProj, "untouched.txt");
