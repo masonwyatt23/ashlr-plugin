@@ -34,10 +34,10 @@ describe("agent front door", () => {
     }
   });
 
-  test("pinned install matches package.json", () => {
-    const version = JSON.parse(read("package.json")).version as string;
+  test("install command is version-free so it works when source is ahead of npm", () => {
     for (const path of ["README.md", "FAQ.md"]) {
-      expect(read(path)).toContain(`npm install -g ashlr-plugin@${version}`);
+      expect(read(path)).toContain("npm install -g ashlr-plugin\n");
+      expect(read(path)).not.toMatch(/npm install -g ashlr-plugin@/);
     }
   });
 });
