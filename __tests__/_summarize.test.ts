@@ -85,6 +85,37 @@ describe("summarizeIfLarge", () => {
     expect(stub.lastBody().messages[0].content).toBe(PROMPTS.read);
   });
 
+  test("read summary asks the local provider to preserve THREAD-UNSAFE verbatim with line numbers", async () => {
+    const originalEndpoint = process.env.ASHLR_LLM_URL;
+    process.env.ASHLR_LLM_URL = "http://127.0.0.1:1/v1";
+    const fetchStub = spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ choices: [{ message: { content: "Returns the cache size." } }] }),
+    );
+
+    try {
+      const result = await summarizeIfLarge("export const cacheSize = () => cache.size;", {
+        toolName: "ashlr__read",
+        systemPrompt: PROMPTS.read,
+        thresholdBytes: 1,
+        providerOverride: "local",
+      });
+
+      expect(result).toMatchObject({ summarized: true, fellBack: false, wasCached: false });
+      expect(fetchStub).toHaveBeenCalledTimes(1);
+      const { messages } = JSON.parse(String(fetchStub.mock.calls[0]?.[1]?.body)) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      const systemPrompt = messages.find(({ role }) => role === "system")?.content;
+      expect(systemPrompt).toMatch(
+        /Preserve VERBATIM with line numbers:[^;]*;\s*every (?:[A-Z-]+\|)*THREAD-UNSAFE(?:\|[A-Z-]+)* marker;/,
+      );
+    } finally {
+      fetchStub.mockRestore();
+      if (originalEndpoint === undefined) delete process.env.ASHLR_LLM_URL;
+      else process.env.ASHLR_LLM_URL = originalEndpoint;
+    }
+  });
+
   test("source without marker comments: summary does not invent a marker", async () => {
     const source = "export function add(a: number, b: number) { return a + b; }\n";
     const stub = startStubLLM({ reply: "Adds two numbers. Export: add." });
