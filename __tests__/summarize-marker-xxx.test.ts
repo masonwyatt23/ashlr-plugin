@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { PROMPTS } from "../servers/_summarize";
+import { isolateSummaryTestHome } from "./fixtures/summary-test-home";
 
 // Avoid the module mock installed by tuner-read-callsite.test.ts.
 const IMPL_SPEC: string = "../servers/_llm-providers/index.ts?unmocked";
@@ -8,6 +9,7 @@ const { summarizeIfLarge } = (await import(IMPL_SPEC)) as typeof import(
 );
 
 test.each(["XXX: handle stale data", "XXX"])("read summaries retain a numbered source line with %s", async (marker) => {
+  const restoreHome = isolateSummaryTestHome();
   const source = `export function load() {\n  // ${marker}\n  return 1;\n}`;
   const contract = /Preserve VERBATIM with line numbers:[^;]*;\s*every (?:[A-Z-]+\|)*XXX(?:\|[A-Z-]+)* marker;/;
   let receivedSource = "";
@@ -40,5 +42,6 @@ test.each(["XXX: handle stale data", "XXX"])("read summaries retain a numbered s
     expect(result.text).toStartWith(`Loads data.\n2:   // ${marker}\n[ashlr summary ·`);
   } finally {
     fetchStub.mockRestore();
+    restoreHome();
   }
 });

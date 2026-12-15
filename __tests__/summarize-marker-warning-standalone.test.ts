@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { PROMPTS } from "../servers/_summarize";
+import { isolateSummaryTestHome } from "./fixtures/summary-test-home";
 
 // Avoid the cross-file mock.module patch described in summarize-marker-note.test.ts.
 const impl: string = "../servers/_llm-providers/index.ts?unmocked";
@@ -9,6 +10,7 @@ const warningContract =
   /Preserve VERBATIM with line numbers:\s*(?:[^;]*;\s*)?every (?:[A-Z-]+\|)*WARNING(?:\|[A-Z-]+)* marker;/;
 
 test("a standalone WARNING survives a read summary with its associated source context", async () => {
+  const restoreHome = isolateSummaryTestHome();
   const source = ["export function purge() {", "  // WARNING", "  deleteAll();", "}"].join("\n");
   let receivedPrompt = "";
   let receivedSource = "";
@@ -50,5 +52,6 @@ test("a standalone WARNING survives a read summary with its associated source co
     );
   } finally {
     globalThis.fetch = originalFetch;
+    restoreHome();
   }
 });
