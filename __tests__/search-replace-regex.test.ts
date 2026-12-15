@@ -6851,6 +6851,26 @@ describe("ashlr__search_replace_regex · exclude glob", () => {
     // vendor/ file is excluded — untouched.
     expect(await readFile(join(vendor, "dep.ts"), "utf-8")).toBe("foo\n");
   });
+
+  test("reports zero replacements when the only match is excluded", async () => {
+    const source = join(tmpProj, "source.txt");
+    const generated = join(tmpProj, "generated.txt");
+    const sourceBytes = Buffer.from("café\r\nitem=pending");
+    const generatedBytes = Buffer.from("café\r\nitem=123");
+    await writeFile(source, sourceBytes);
+    await writeFile(generated, generatedBytes);
+
+    const args = { pattern: "item=[0-9]+", replacement: "item=0", roots: [tmpProj] };
+    const unfiltered = await ashlrSearchReplaceRegex({ ...args, dryRun: true });
+    expect(unfiltered.text).toContain("1 file, 1 replacement");
+
+    const result = await ashlrSearchReplaceRegex({ ...args, exclude: ["generated.txt"] });
+    expect(result.text).toContain("0 files, 0 replacements");
+    expect(result.originalBytes).toBe(0);
+    expect(result.newBytes).toBe(0);
+    expect(await readFile(source)).toEqual(sourceBytes);
+    expect(await readFile(generated)).toEqual(generatedBytes);
+  });
 });
 
 // ---------------------------------------------------------------------------
