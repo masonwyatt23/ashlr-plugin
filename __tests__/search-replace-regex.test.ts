@@ -597,6 +597,41 @@ describe("ashlr__search_replace_regex · apply", () => {
     expect(await readFile(file)).toEqual(Buffer.from(expected, "utf-8"));
   });
 
+  test("replaces a start-of-input match and preserves the entire suffix through the tool handler", async () => {
+    const file = join(tmpProj, "leading-match.txt");
+    const laterOnly = join(tmpProj, "later-match.txt");
+    const suffix = "ID-7\tkeep e\u0301 👩🏽‍💻\r\nID-42\nlast ID-9";
+    const original = `ID-42${suffix}`;
+    const expected = `ticket[42]${suffix}`;
+    const other = "prefix\r\nID-42";
+    await writeFile(file, original);
+    await writeFile(laterOnly, other);
+
+    const pattern = "^ID-([0-9]+)";
+    const replacement = "ticket[$1]";
+    const args = { pattern, replacement, roots: [file, laterOnly] };
+    expect(applyRegex(original, new RegExp(pattern, "g"), replacement, 100)).toEqual({
+      updated: expected,
+      count: 1,
+      capped: false,
+    });
+
+    const preview = await ashlrSearchReplaceRegex({ ...args, dryRun: true });
+    expect(preview.text).toContain("1 file, 1 replacement");
+    expect(preview.originalBytes).toBe(Buffer.byteLength(original));
+    expect(preview.newBytes).toBe(Buffer.byteLength(expected));
+    expect(await readFile(file)).toEqual(Buffer.from(original));
+    expect(await readFile(laterOnly)).toEqual(Buffer.from(other));
+
+    const tool = getTool("ashlr__search_replace_regex");
+    expect(tool).toBeDefined();
+    const result = await tool!.handler(args, { env: {} });
+    expect(result.isError).not.toBe(true);
+    expect(result.content[0]?.text).toContain("1 file written, 1 total replacement");
+    expect(await readFile(file)).toEqual(Buffer.from(expected));
+    expect(await readFile(laterOnly)).toEqual(Buffer.from(other));
+  });
+
   test("replaces a literal match at the very end and preserves all preceding text", async () => {
     const file = join(tmpProj, "match-at-end.txt");
     // The only literal "END_MARK" sits at EOF with no trailing newline.
