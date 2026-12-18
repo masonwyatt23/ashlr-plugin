@@ -2186,6 +2186,49 @@ describe("ashlr__search_replace_regex · apply", () => {
     expect(await readFile(file)).toEqual(original);
   });
 
+  test("a word-boundary regex leaves embedded near matches untouched with an empty replacement", async () => {
+    const file = join(tmpProj, "embedded-items.txt");
+    const input = "preitem-12\r\nITEM-34_suffix\n_item-56 café e\u0301\t👋";
+    const original = Buffer.from(input, "utf-8");
+    await writeFile(file, original);
+    const past = new Date(2020, 0, 1);
+    await utimes(file, past, past);
+    const { mtimeMs } = await stat(file);
+    const args = {
+      pattern: "\\bitem-[0-9]+\\b",
+      flags: "i",
+      replacement: "",
+      roots: [file],
+    };
+
+    expect(applyRegex(input, /\bitem-[0-9]+\b/gi, args.replacement, 100)).toEqual({
+      updated: input,
+      count: 0,
+      capped: false,
+    });
+    expect(await planSearchReplaceRegex(args)).toEqual({
+      ok: true,
+      plan: { files: [], skipped: 0, warnings: [] },
+    });
+
+    const tool = getTool("ashlr__search_replace_regex");
+    expect(tool).toBeDefined();
+    for (const dryRun of [true, false]) {
+      const result = await ashlrSearchReplaceRegex({ ...args, dryRun });
+      expect(result.text).toContain("0 files, 0 replacements");
+      expect(result.originalBytes).toBe(0);
+      expect(result.newBytes).toBe(0);
+      expect(await readFile(file)).toEqual(original);
+      expect((await stat(file)).mtimeMs).toBe(mtimeMs);
+
+      const viaTool = await tool!.handler({ ...args, dryRun }, { env: {} });
+      expect(viaTool.isError).not.toBe(true);
+      expect(viaTool.content[0]?.text).toContain("0 files, 0 replacements");
+      expect(await readFile(file)).toEqual(original);
+      expect((await stat(file)).mtimeMs).toBe(mtimeMs);
+    }
+  });
+
   test("tool reports a successful no-match result and preserves file bytes", async () => {
     const file = join(tmpProj, "document.txt");
     const original = Buffer.from("\uFEFFcafé\r\nunchanged content\n", "utf-8");
