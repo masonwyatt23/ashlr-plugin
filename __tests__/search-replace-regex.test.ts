@@ -3,6 +3,8 @@
  *
  * Covers:
  *   - end-of-input match preserves all preceding text
+ *   - a non-multiline end anchor replaces only the unterminated EOF match,
+ *     preserving earlier line-end matches and a newline-terminated file
  *   - dryRun: lists planned edits across 3 files, no writes
  *   - apply: same setup → files actually changed with correct counts
  *   - regex replacement targets a path with spaces and preserves unrelated bytes
@@ -614,6 +616,35 @@ describe("ashlr__search_replace_regex · apply", () => {
     expect(result.originalBytes).toBe(Buffer.byteLength(original, "utf-8"));
     expect(result.newBytes).toBe(Buffer.byteLength(expected, "utf-8"));
     expect(await readFile(file)).toEqual(Buffer.from(expected, "utf-8"));
+  });
+
+  test("replaces only the EOF capture while preserving earlier line-end matches", async () => {
+    const file = join(tmpProj, "end-anchor.txt");
+    const terminatedFile = join(tmpProj, "end-anchor-terminated.txt");
+    const prefix = "status=12\nKeep cafe\u0301 👩🏽‍💻\r\nstatus=34\n\t";
+    const original = Buffer.from(`${prefix}status=56`);
+    const expected = Buffer.from(`${prefix}completed-56`);
+    const terminated = Buffer.from(`${prefix}status=56\n`);
+    await writeFile(file, original);
+    await writeFile(terminatedFile, terminated);
+
+    // Without the m flag, earlier line ends and a final LF cannot satisfy $.
+    const args = {
+      pattern: "status=(\\d+)$",
+      replacement: "completed-$1",
+      roots: [file, terminatedFile],
+    };
+    const dryRun = await ashlrSearchReplaceRegex({ ...args, dryRun: true });
+    expect(dryRun.text).toContain("1 file, 1 replacement");
+    expect(await readFile(file)).toEqual(original);
+    expect(await readFile(terminatedFile)).toEqual(terminated);
+
+    const result = await ashlrSearchReplaceRegex(args);
+    expect(result.text).toContain("1 file, 1 replacement");
+    expect(result.originalBytes).toBe(original.length);
+    expect(result.newBytes).toBe(expected.length);
+    expect(await readFile(file)).toEqual(expected);
+    expect(await readFile(terminatedFile)).toEqual(terminated);
   });
 
   test("replaces a literal match at the very start of the file and preserves the following text", async () => {
